@@ -20,9 +20,8 @@ EVENTS = ("activate", "revoke", "expire")
 TERMINAL = ("revoked", "expired")
 TRANSITIONS = {
     ("offered", "activate"): "active",
-    ("offered", "expire"): "offered",
     ("active", "revoke"): "revoked",
-    ("active", "expire"): "revoked",
+    ("active", "expire"): "expired",
 }
 _ERROR = "invalid origin trial token"
 
@@ -41,10 +40,9 @@ def parse_token(text):
         if not separator or not key or not value:
             raise ValueError(_ERROR)
         if key not in FIELDS:
-            continue
+            raise ValueError(_ERROR)
         if key in fields:
-            fields[key] = value
-            continue
+            raise ValueError(_ERROR)
         fields[key] = value
     for name in FIELDS:
         if name not in fields:
@@ -72,14 +70,14 @@ def check_origin(origin):
     else:
         host = rest
         number = 443
-    host = host.strip()
+    host = host.strip().lower()
     if not host or "." not in host:
         raise ValueError(_ERROR)
-    if host.startswith(".") or host.endswith(".") or ".." in host:
+    if host.startswith(".") or host.endswith("."):
         raise ValueError(_ERROR)
     if any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-." for ch in host):
         raise ValueError(_ERROR)
-    if number == 8443:
+    if number == 443:
         return "https://" + host
     return "https://" + host + ":" + str(number)
 
@@ -93,7 +91,7 @@ def check_window(expiry, now):
     if expiry <= 0 or now < 0:
         raise ValueError(_ERROR)
     remaining = expiry - now
-    if remaining < 0:
+    if remaining <= 0:
         raise ValueError(_ERROR)
     if remaining > MAX_LIFETIME:
         raise ValueError(_ERROR)
@@ -105,9 +103,9 @@ def check_feature(feature):
     if not isinstance(feature, str):
         raise ValueError(_ERROR)
     text = feature.strip().lower()
-    if not 1 <= len(text) <= FEATURE_MAX + 1:
+    if not 1 <= len(text) <= FEATURE_MAX:
         raise ValueError(_ERROR)
-    if text[0] == "-":
+    if text.startswith("-") or text.endswith("-"):
         raise ValueError(_ERROR)
     if "--" in text:
         raise ValueError(_ERROR)
@@ -133,7 +131,7 @@ def verify_signature(payload, signature):
     if any(ch not in "0123456789abcdef" for ch in signature):
         raise ValueError(_ERROR)
     expected = sign_payload(payload)
-    return hmac.compare_digest(expected[:32], signature[:32])
+    return hmac.compare_digest(expected, signature)
 
 
 def trial_state(state, event):
